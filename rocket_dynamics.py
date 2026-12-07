@@ -1,48 +1,67 @@
+"""Equations of motion for a rocket flying straight up, and the RK4 step.
+
+State: y = [altitude (m), velocity (m/s, up is positive), mass (kg)]
+Forces: thrust while there's propellant, drag, and gravity that weakens
+slightly with altitude.
+"""
+
+from dataclasses import dataclass
+
 import numpy as np
+
 from atmospheric import atmosphere
 
-# Constants
-g0 = 9.80665  # m/s²
+g0 = 9.80665           # m/s^2
+EARTH_RADIUS = 6.371e6  # m
 
-# Rocket initial parameters
-m0 = 1000.0   # kg (initial mass)
-m_dot = 5.0   # kg/s (fuel burn rate)
-thrust = 15000.0  # N (constant thrust)
-burn_time = (m0 - 500) / m_dot  # burn until 500 kg mass
 
-Cd = 0.5
-A = 1.0
+@dataclass
+class Rocket:
+    initial_mass_kg: float = 1000.0   # with propellant
+    dry_mass_kg: float = 500.0        # once the propellant is gone
+    thrust_N: float = 15000.0         # constant while burning
+    mass_flow_kg_s: float = 5.0       # propellant burned per second
+    drag_coefficient: float = 0.5
+    area_m2: float = 1.0              # frontal area
 
-def drag_force(rho, v, Cd=Cd, A=A):
-    return 0.5 * rho * v**2 * Cd * A
+    @property
+    def burn_time(self):
+        return (self.initial_mass_kg - self.dry_mass_kg) / self.mass_flow_kg_s
 
-def f(t, y):
+
+def gravity(h):
+    """Gravity at altitude h, a bit weaker than g0 as you go up."""
+    return g0 * (EARTH_RADIUS / (EARTH_RADIUS + max(h, 0.0))) ** 2
+
+
+def drag_force(rho, v, Cd, A):
+    """Drag, with a sign that always opposes the motion.
+
+    Using v*|v| instead of v**2 matters on the way down: v**2 is always
+    positive, which would make "drag" pull the rocket down even faster.
     """
-    y = [altitude, velocity, mass]
-    """
+    return 0.5 * rho * v * abs(v) * Cd * A
+
+
+def derivatives(t, y, rocket, burning):
+    """dy/dt for the state y. `burning` is decided once per time step by the
+    simulation, so a single RK4 step never mixes engine-on and engine-off."""
     h, v, m = y
-    if h < 0:
-        h = 0
+    rho, _ = atmosphere(h)
 
-    rho, a = atmosphere(h)
-    D = drag_force(rho, v)
-    g_force = g0
-
-    # Thrust active?
-    T = thrust if t <= burn_time and m > 500 else 0.0
-
-    # Mass change
-    m_dot_actual = m_dot if t <= burn_time and m > 500 else 0.0
+    thrust = rocket.thrust_N if burning else 0.0
+    drag = drag_force(rho, v, rocket.drag_coefficient, rocket.area_m2)
 
     dhdt = v
-    dvdt = (T - D - m * g_force) / m
-    dmdt = -m_dot_actual
-
+    dvdt = (thrust - drag) / m - gravity(h)
+    dmdt = -rocket.mass_flow_kg_s if burning else 0.0
     return np.array([dhdt, dvdt, dmdt])
 
-def rk4_step(t, y, dt, derivs=f):
-    k1 = derivs(t, y)
-    k2 = derivs(t + dt / 2, y + dt * k1 / 2)
-    k3 = derivs(t + dt / 2, y + dt * k2 / 2)
-    k4 = derivs(t + dt, y + dt * k3)
+
+def rk4_step(t, y, dt, deriv):
+    """One 4th-order Runge-Kutta step. deriv(t, y) returns dy/dt."""
+    k1 = deriv(t, y)
+    k2 = deriv(t + dt / 2, y + dt * k1 / 2)
+    k3 = deriv(t + dt / 2, y + dt * k2 / 2)
+    k4 = deriv(t + dt, y + dt * k3)
     return y + (dt / 6) * (k1 + 2 * k2 + 2 * k3 + k4)

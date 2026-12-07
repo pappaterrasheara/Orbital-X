@@ -1,49 +1,26 @@
-import numpy as np
-from rocket_dynamics import rk4_step, f
-from atmospheric import atmosphere
+"""Fly the default rocket, print the key numbers, save the data and plot it."""
+
+from rocket_dynamics import Rocket
+from simulation import simulate_rocket, summarize
 from utils import export_csv, plot_flight_data
-import os
 
-def simulate_rocket(h0=0.0, v0=0.0, m0=1000.0, t0=0.0, tf=60.0, dt=0.01):
-    y = np.array([h0, v0, m0])
-    t = t0
-
-    times = []
-    altitudes = []
-    velocities = []
-    machs = []
-    masses = []
-
-    while t <= tf and y[0] >= 0:
-        rho, a = atmosphere(y[0])
-        mach = abs(y[1]) / a if a > 0 else 0
-
-        times.append(t)
-        altitudes.append(y[0])
-        velocities.append(y[1])
-        machs.append(mach)
-        masses.append(y[2])
-
-        y = rk4_step(t, y, dt, f)
-        t += dt
-
-    print(f"Data points collected: {len(times)}")
-    return times, altitudes, velocities, machs, masses
 
 def main():
-    os.makedirs("data", exist_ok=True)
+    rocket = Rocket()   # change the numbers in Rocket() to try a different design
+    results = simulate_rocket(rocket)
+    s = summarize(results)
 
-    times, altitudes, velocities, machs, masses = simulate_rocket()
+    print("OrbitalX flight summary")
+    print(f"  Burnout       {s['burnout_time']:6.1f} s at {s['burnout_altitude'] / 1000:5.1f} km")
+    print(f"  Top speed     {s['max_velocity']:6.1f} m/s")
+    print(f"  Max Mach      {s['max_mach']:6.2f} at {s['max_mach_altitude'] / 1000:5.1f} km")
+    print(f"  Apogee        {s['apogee'] / 1000:6.1f} km at {s['apogee_time']:.1f} s")
+    print(f"  Landing       {s['flight_time']:6.1f} s, hitting the ground at {s['landing_speed']:.0f} m/s")
 
-    data = list(zip(times, altitudes, velocities, machs, masses))
-    header = ["Time (s)", "Altitude (m)", "Velocity (m/s)", "Mach Number", "Mass (kg)"]
-    filename = "data/orbitalx_flight_data.csv"
+    export_csv("data/orbitalx_flight_data.csv", results)
+    print("\nData saved to data/orbitalx_flight_data.csv")
+    plot_flight_data(results, s, save_path="data/flight_plot.png")
 
-    export_csv(filename, data, header)
-
-    print(f"Simulation data exported to {filename}")
-
-    plot_flight_data(times, altitudes, velocities, machs)
 
 if __name__ == "__main__":
     main()
